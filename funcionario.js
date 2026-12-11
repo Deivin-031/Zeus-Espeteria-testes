@@ -36,7 +36,8 @@ let deferredTab = false;
 let renameOpen = false;
 let joinOpen = false;
 
-let paymentDraft = ['0','0','0'];
+let paymentDraft = ['','',''];
+let people = 1;
 
 const esc = s => String(s ?? '').replace(
   /[&<>"']/g,
@@ -73,7 +74,8 @@ function resetPanels(){
 }
 
 function resetPayment(){
-  paymentDraft = ['0','0','0'];
+  paymentDraft = ['','',''];
+  people = 1;
 }
 
 function render(){
@@ -335,13 +337,15 @@ function render(){
 
         <h2>Pagamento</h2>
 
-        <form id="pay">
+        <form id="pay" class="card">
+          <label>Dividir igualmente entre pessoas<input name="people" type="number" min="1" step="1" value="${people}"></label>
+          <p id="split"></p>
 
           ${['Pix','Dinheiro','Cartão'].map(
             (m,i) => `
 
               <label>
-                ${m}
+                ${m} (R$)
 
                 <input
                   type="number"
@@ -373,7 +377,7 @@ function render(){
           >
             Fechar comanda
           </button>
-          <button type="submit" id="defer" class="wide secondary" disabled>Manter a pagar / pagamento parcial</button>
+          <button type="submit" id="defer" class="wide secondary" disabled>Deixar para pagar depois</button>
 
         </form>
 
@@ -420,7 +424,7 @@ function render(){
               <b>${esc(o.name)}</b>
 
               <div style="color:#bbb">
-                ${money(balance(o))} · ${esc(o.date)}
+                ${deferredTab ? "Venda original: " : ""}${esc(String(o.date).slice(0,10).split("-").reverse().join("/"))} · ${money(balance(o))}
               </div>
 
             </div>
@@ -492,6 +496,10 @@ function updatePayment(){
 
   if(!p) return;
 
+  const o = state.orders.find(x=>x.id===selected);
+  const n = Math.max(1,Math.floor(people)||1);
+  const base = Math.floor(balance(o)/n), extra = balance(o)%n;
+  document.getElementById('split').textContent = extra ? `${extra} pessoa(s): ${money(base+1)} | ${n-extra} pessoa(s): ${money(base)}` : `${money(base)} por pessoa`;
   const received = document.getElementById('received');
   const remaining = document.getElementById('remaining');
   const button = document.querySelector('#pay button');
@@ -511,7 +519,7 @@ function updatePayment(){
     remaining.textContent =
       'Falta pagar: ' + money(p.remaining);
 
-    remaining.style.color = '#ef6666';
+    remaining.style.color = '#e6b84e';
 
   }else if(p.remaining === 0){
 
@@ -525,7 +533,7 @@ function updatePayment(){
     remaining.textContent =
       'Troco: ' + money(-p.remaining);
 
-    remaining.style.color = '#e6b84e';
+    remaining.style.color = '#4ade80';
 
   }else{
 
@@ -546,6 +554,7 @@ app.addEventListener('input',e => {
 
     const form = document.getElementById('pay');
 
+    people = Number(form.elements.people.value);
     paymentDraft = [0,1,2].map(
       i => form.elements['p'+i].value
     );
@@ -606,6 +615,7 @@ async function send(op,args){
 
           if(op === 'pay'){
 
+            if(args.defer) deferredTab = true;
             selected = null;
             resetPayment();
             resetPanels();

@@ -1,4 +1,4 @@
-const CACHE='zeus-test-v3';
+const CACHE='zeus-test-v4';
 const ASSETS=['./','./index.html','./style.css','./app.js','./bridge.js','./config.js','./manifest.json','./icon-192.png','./icon-512.png','./funcionario.html','./funcionario.js'];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS.map(u=>new Request(u,{cache:'reload'})))));});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('zeus-test-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
