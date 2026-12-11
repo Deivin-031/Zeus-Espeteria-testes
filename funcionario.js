@@ -56,11 +56,32 @@ function render(){
           <button>Renomear</button>
         </form>
 
+        <form id="join">
+          <select name="source" required>
+            <option value="">Selecione uma comanda</option>
+
+            ${state.orders
+              .filter(x => x.id !== o.id)
+              .map(x => `
+                <option value="${esc(x.id)}">
+                  ${esc(x.name)}
+                </option>
+              `).join('')}
+          </select>
+
+          <button ${state.orders.some(x => x.id !== o.id)
+            ? ''
+            : 'disabled'}>
+            Juntar comanda
+          </button>
+        </form>
+
         ${state.products.map(p => `
-          <div class="card" style="
+          <div class="card row" style="
             display:flex;
             align-items:center;
             justify-content:space-between;
+            flex-wrap:nowrap;
             gap:12px;
             padding:14px;
             margin-bottom:10px;
@@ -124,32 +145,8 @@ function render(){
         `).join('')}
 
         <p class="total">
-          Total: ${money(total(o))}
+          Total: ${money(balance(o))}
         </p>
-
-        ${state.orders.some(x => x.id !== o.id)
-          ? `
-            <form id="join">
-              <label>Selecione a comanda para juntar</label>
-
-              <select name="source" required>
-                <option value="">Selecione uma comanda</option>
-
-                ${state.orders
-                  .filter(x => x.id !== o.id)
-                  .map(x => `
-                    <option value="${esc(x.id)}">
-                      ${esc(x.name)} — ${money(total(x))}
-                    </option>
-                  `).join('')}
-              </select>
-
-              <button class="wide">
-                Juntar comanda
-              </button>
-            </form>
-          `
-          : ''}
 
         <h2>Pagamento</h2>
 
@@ -163,12 +160,21 @@ function render(){
                 step="0.01"
                 name="p${i}"
                 value="0"
-                required
               >
             </label>
           `).join('')}
 
-          <button class="wide">
+          <p id="received" style="
+            font-size:18px;
+            font-weight:bold;
+          "></p>
+
+          <p id="remaining" aria-live="polite" style="
+            font-size:20px;
+            font-weight:bold;
+          "></p>
+
+          <button class="wide" disabled>
             Fechar comanda
           </button>
         </form>
@@ -199,6 +205,8 @@ function render(){
         `).join('')}
       `}
   `;
+
+  updatePayment();
 }
 
 async function send(op,args){
@@ -300,53 +308,23 @@ app.onsubmit = e => {
   }
 
   if(e.target.id === 'join' && f.get('source')){
-    const source = state.orders.find(
-      o => o.id === f.get('source')
-    );
-
-    const target = state.orders.find(
-      o => o.id === selected
-    );
-
-    if(!source || !target || source.id === target.id){
-      return;
-    }
-
-    if(confirm(
-      `Juntar a comanda de ${source.name} com a de ${target.name}?`
-    )){
+    if(confirm('Confirmar junção das comandas?')){
       send('join',{
         id:selected,
-        source:source.id
+        source:f.get('source')
       });
     }
   }
 
   if(e.target.id === 'pay'){
-    const amounts = [0,1,2].map(
-      i => Math.round(Number(f.get('p'+i))*100)
-    );
+    const p = payment();
 
-    const order = state.orders.find(
-      o => o.id === selected
-    );
-
-    if(!order) return;
-
-    if(amounts.some(n => !Number.isSafeInteger(n) || n < 0)){
-      alert('Informe valores de pagamento válidos.');
-      return;
+    if(p?.ok){
+      send('pay',{
+        id:selected,
+        amounts:p.amounts
+      });
     }
-
-    if(amounts.reduce((a,b) => a+b,0) !== total(order)){
-      alert('O valor do pagamento deve ser igual ao total da comanda.');
-      return;
-    }
-
-    send('pay',{
-      id:selected,
-      amounts
-    });
   }
 };
 
@@ -391,4 +369,79 @@ onAuthStateChanged(auth,u => {
     );
 
   },e => app.textContent = e.message);
+});
+
+function balance(o){
+  return Math.max(0,total(o)-(o.paidTotal || 0));
+}
+
+function payment(){
+  const form = document.getElementById('pay');
+  const o = state?.orders.find(x => x.id === selected);
+
+  if(!form || !o) return;
+
+  const amounts = [0,1,2].map(i =>
+    Math.round(Number(form.elements['p'+i].value)*100)
+  );
+
+  const received = amounts.reduce((a,b) => a+b,0);
+  const remaining = balance(o)-received;
+
+  const valid =
+    form.checkValidity() &&
+    amounts.every(n => Number.isSafeInteger(n) && n>=0) &&
+    Number.isSafeInteger(received);
+
+  return {
+    amounts,
+    received,
+    remaining,
+    valid,
+    ok:
+      valid &&
+      o.items.length>0 &&
+      remaining<=0 &&
+      -remaining<=amounts[1]
+  };
+}
+
+function updatePayment(){
+  const p = payment();
+
+  if(!p) return;
+
+  document.getElementById('received').textContent =
+    'Total recebido: '+money(p.received);
+
+  const el = document.getElementById('remaining');
+
+  if(!p.valid){
+    el.textContent = 'Pagamento inválido';
+    el.style.color = '#ef6666';
+
+  }else if(p.remaining>0){
+    el.textContent = 'Falta pagar: '+money(p.remaining);
+    el.style.color = '#ef6666';
+
+  }else if(p.remaining===0){
+    el.textContent = 'Pagamento completo';
+    el.style.color = '#4ade80';
+
+  }else if(p.ok){
+    el.textContent = 'Troco: '+money(-p.remaining);
+    el.style.color = '#e6b84e';
+
+  }else{
+    el.textContent = 'Valor excedente: '+money(-p.remaining);
+    el.style.color = '#ef6666';
+  }
+
+  document.querySelector('#pay button').disabled = !p.ok;
+}
+
+app.addEventListener('input',e => {
+  if(e.target.closest('#pay')){
+    updatePayment();
+  }
 });
