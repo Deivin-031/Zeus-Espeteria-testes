@@ -1,0 +1,17 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signed(){return request.auth != null;}
+  function admin(){return signed() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));}
+  function worker(){return signed() && exists(/databases/$(database)/documents/workers/$(request.auth.uid)) && get(/databases/$(database)/documents/workers/$(request.auth.uid)).data.active == true;}
+  match /admins/{uid} {allow get: if signed() && request.auth.uid == uid;}
+  match /workers/{uid} {allow read: if admin() || (signed() && request.auth.uid == uid); allow write: if admin();}
+  match /stores/{uid} {allow read, write: if admin() && request.auth.uid == uid;}
+  match /publicState/{uid} {allow read: if admin() || (worker() && get(/databases/$(database)/documents/workers/$(request.auth.uid)).data.adminUid == uid); allow write: if admin() && request.auth.uid == uid;}
+  match /requests/{rid} {
+   allow create: if worker() && request.resource.data.keys().hasOnly(['uid','adminUid','sid','op','args','status','created']) && request.resource.data.uid == request.auth.uid && request.resource.data.adminUid == get(/databases/$(database)/documents/workers/$(request.auth.uid)).data.adminUid && request.resource.data.status == 'pending' && request.resource.data.created == request.time && request.resource.data.op in ['order','plus','minus','pay','join','rename'] && request.resource.data.args is map && get(/databases/$(database)/documents/publicState/$(request.resource.data.adminUid)).data.sid == request.resource.data.sid && request.resource.data.sid is string;
+   allow read: if signed() && (resource.data.uid == request.auth.uid || (admin() && resource.data.adminUid == request.auth.uid));
+   allow update: if admin() && resource.data.adminUid == request.auth.uid;
+  }
+ }
+}
