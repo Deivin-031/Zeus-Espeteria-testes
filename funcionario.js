@@ -10,7 +10,7 @@ const auth = getAuth(project);
 const db = getFirestore(project);
 
 let worker, user, state, selected, seenSid, stop;
-let busy = false;
+let busy = false; let renameOpen = false; let joinOpen = false;
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c => ({
   '&':'&amp;',
@@ -47,34 +47,89 @@ function render(){
       ? '<p>Aguardando confirmação do administrador...</p>'
       : o
       ? `
-        <button id="back" class="secondary">Voltar</button>
+        <button id="back" 
+<button id="back" class="secondary">← Voltar</button>
 
-        <h2>${esc(o.name)}</h2>
+<div class="row order-title" style="
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:10px;
+  margin-bottom:16px;
+">
+  <h2 style="margin:0">${esc(o.name)}</h2>
 
-        <form id="rename">
-          <input name="name" required value="${esc(o.name)}">
-          <button>Renomear</button>
-        </form>
+  <button id="toggleRename" class="secondary">
+    ▤ Editar
+  </button>
 
-        <form id="join">
-          <select name="source" required>
-            <option value="">Selecione uma comanda</option>
+  <button id="toggleJoin" class="secondary">
+    Juntar comanda
+  </button>
+</div>
 
-            ${state.orders
-              .filter(x => x.id !== o.id)
-              .map(x => `
-                <option value="${esc(x.id)}">
-                  ${esc(x.name)}
-                </option>
-              `).join('')}
-          </select>
+${renameOpen ? `
+  <form id="rename" class="card">
+    <label>
+      Nome da comanda
+      <input
+        name="name"
+        required
+        maxlength="120"
+        value="${esc(o.name)}"
+      >
+    </label>
 
-          <button ${state.orders.some(x => x.id !== o.id)
-            ? ''
-            : 'disabled'}>
-            Juntar comanda
+    <button class="wide">
+      Salvar nome
+    </button>
+  </form>
+` : ''}
+
+${joinOpen ? `
+  <div class="card">
+    <h3>Selecionar comanda para juntar</h3>
+
+    <small>
+      Escolha uma comanda aberta.
+      A união acontece ao selecionar.
+    </small>
+
+    ${state.orders
+      .filter(x => x.id !== o.id)
+      .map(x => `
+        <div class="row join-row" style="
+          display:flex;
+          align-items:center;
+          justify-content:space-between;
+          gap:10px;
+          padding:12px 0;
+          border-bottom:1px solid #444;
+        ">
+          <span>
+            <b>${esc(x.name)}</b><br>
+            <small>
+              ${money(balance(x))} · Aberta
+            </small>
+          </span>
+
+          <button
+            type="button"
+            class="secondary"
+            data-join="${esc(x.id)}"
+          >
+            Juntar
           </button>
-        </form>
+        </div>
+      `).join('') ||
+      '<p>Nenhuma outra comanda disponível.</p>'
+    }
+  </div>
+` : ''}
+
+<h3>${esc(o.name)}</h3>
+
 
         ${state.products.map(p => `
           <div class="card row" style="
@@ -257,21 +312,61 @@ async function send(op,args){
 }
 
 app.onclick = e => {
+  
+app.onclick = e => {
   const b = e.target.closest('button');
   if(!b) return;
 
   if(b.id === 'out' && !state?.sid){
     signOut(auth);
+    return;
   }
 
   if(b.id === 'back'){
     selected = null;
+    renameOpen = false;
+    joinOpen = false;
     render();
+    return;
   }
 
   if(b.dataset.open){
     selected = b.dataset.open;
+    renameOpen = false;
+    joinOpen = false;
     render();
+    return;
+  }
+
+  if(b.id === 'toggleRename'){
+    renameOpen = !renameOpen;
+    joinOpen = false;
+    render();
+    return;
+  }
+
+  if(b.id === 'toggleJoin'){
+    joinOpen = !joinOpen;
+    renameOpen = false;
+    render();
+    return;
+  }
+
+  if(b.dataset.join){
+    const source = state.orders.find(
+      x => x.id === b.dataset.join
+    );
+
+    if(!source || source.id === selected) return;
+
+    joinOpen = false;
+
+    send('join',{
+      id:selected,
+      source:source.id
+    });
+
+    return;
   }
 
   if(b.dataset.plus){
@@ -289,6 +384,7 @@ app.onclick = e => {
   }
 };
 
+
 app.onsubmit = e => {
   e.preventDefault();
 
@@ -300,12 +396,14 @@ app.onsubmit = e => {
     });
   }
 
-  if(e.target.id === 'rename'){
-    send('rename',{
-      id:selected,
-      name:f.get('name')
-    });
-  }
+ if(e.target.id === 'rename'){
+  renameOpen = false;
+
+  send('rename',{
+    id:selected,
+    name:f.get('name')
+  });
+}
 
   if(e.target.id === 'join' && f.get('source')){
     if(confirm('Confirmar junção das comandas?')){
