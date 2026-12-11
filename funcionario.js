@@ -32,6 +32,7 @@ let stop;
 let stopWorker;
 
 let busy = false;
+let deferredTab = false;
 let renameOpen = false;
 let joinOpen = false;
 
@@ -205,7 +206,7 @@ function render(){
                       color:#bbb;
                       font-size:13px;
                     ">
-                      ${money(balance(x))} · Aberta
+                      ${money(balance(x))} · ${x.deferred ? "A pagar" : "Aberta"}
                     </div>
                   </div>
 
@@ -279,7 +280,7 @@ function render(){
                   type="button"
                   class="secondary"
                   data-minus="${esc(p.id)}"
-                  ${qty <= 0 ? 'disabled' : ''}
+                  ${!o.items.some(i => i.pid === p.id && i.removable) ? 'disabled' : ''}
                   style="
                     width:44px;
                     height:46px;
@@ -329,7 +330,7 @@ function render(){
           font-size:24px;
           color:#e6b84e;
         ">
-          Total: ${money(balance(o))}
+          Total: ${money(total(o))}<br>Já pago: ${money(o.paidTotal || 0)}<br>Saldo: ${money(balance(o))}
         </p>
 
         <h2>Pagamento</h2>
@@ -372,6 +373,7 @@ function render(){
           >
             Fechar comanda
           </button>
+          <button type="submit" id="defer" class="wide secondary" disabled>Manter a pagar / pagamento parcial</button>
 
         </form>
 
@@ -379,7 +381,10 @@ function render(){
 
       : `
 
-        <h2>Comandas abertas</h2>
+        <button id="tabOpen" type="button">Comandas abertas</button>
+        <button id="tabDeferred" type="button" class="secondary">Comandas a pagar</button>
+        <h2>${deferredTab ? 'Comandas a pagar' : 'Comandas abertas'}</h2>
+        ${deferredTab ? '' : `
 
         <form id="new">
 
@@ -400,7 +405,8 @@ function render(){
 
         </form>
 
-        ${state.orders.map(o => `
+        `}
+        ${state.orders.filter(o => !!o.deferred === deferredTab).map(o => `
 
           <div class="card row" style="
             display:flex;
@@ -414,7 +420,7 @@ function render(){
               <b>${esc(o.name)}</b>
 
               <div style="color:#bbb">
-                ${money(balance(o))}
+                ${money(balance(o))} · ${esc(o.date)}
               </div>
 
             </div>
@@ -531,6 +537,7 @@ function updatePayment(){
   }
 
   button.disabled = !p.ok || busy;
+  document.getElementById("defer").disabled = busy || !p.valid || p.remaining <= 0 || !state.orders.find(x=>x.id===selected)?.items.length;
 }
 
 app.addEventListener('input',e => {
@@ -645,6 +652,8 @@ app.onclick = e => {
     return;
 
   }
+
+  if(b.id === 'tabOpen' || b.id === 'tabDeferred'){ deferredTab = b.id === 'tabDeferred'; render(); return; }
 
   if(b.id === 'back'){
 
@@ -812,7 +821,8 @@ app.onsubmit = e => {
 
     const p = payment();
 
-    if(!p?.ok){
+    const defer = e.submitter?.id === 'defer';
+    if(!p || (defer ? !p.valid || p.remaining <= 0 : !p.ok)){
 
       alert(
         'Confira os valores do pagamento.'
@@ -824,7 +834,8 @@ app.onsubmit = e => {
 
     send('pay',{
       id:selected,
-      amounts:p.amounts
+      amounts:p.amounts,
+      defer
     });
 
   }

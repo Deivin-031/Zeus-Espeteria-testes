@@ -21,22 +21,24 @@ export function projection(d){
       .filter(o =>
         !o.closed &&
         !o.cancelled &&
-        !o.mergedInto &&
-        !o.deferred
+        !o.mergedInto
       )
       .map(o => ({
 
         id:o.id,
         name:o.name,
+        date:o.date,
+        deferred:!!o.deferred,
 
         paidTotal:(o.payments || [])
           .reduce((n,p) => n + p.amount,0),
 
-        items:o.items.map(({pid,name,price,qty}) => ({
+        items:o.items.map(({pid,name,price,qty,sid}) => ({
           pid,
           name,
           price,
-          qty
+          qty,
+          removable: sid === d.sessions.find(s => !s.end)?.id
         }))
 
       }))
@@ -65,8 +67,7 @@ export function applyRequest(d,r,w){
     o.id === k &&
     !o.closed &&
     !o.cancelled &&
-    !o.mergedInto &&
-    !o.deferred
+    !o.mergedInto
   );
 
   const o = find(a.id);
@@ -163,6 +164,15 @@ export function applyRequest(d,r,w){
 
     }
 
+    o.payments = [...(o.payments || []), ...(source.payments || [])];
+    source.payments = [];
+    source.items = [];
+    if(source.deferred && !o.deferred){
+      o.deferred = true;
+      o.deferredAt = source.deferredAt || stamp;
+      o.deferredDate = source.deferredDate || date;
+      o.deferredSid = source.deferredSid || s.id;
+    }
     source.mergedInto = o.id;
     source.mergedAt = stamp;
 
@@ -209,7 +219,7 @@ export function applyRequest(d,r,w){
   if(r.op === 'minus'){
 
     const i = o.items
-      .filter(i => i.pid === a.pid)
+      .filter(i => i.pid === a.pid && i.sid === s.id)
       .at(-1);
 
     if(!i){
@@ -217,6 +227,8 @@ export function applyRequest(d,r,w){
       throw Error('Item indisponível');
 
     }
+
+    if(o.items.reduce((n,x)=>n+x.price*x.qty,0)-i.price < (o.payments || []).reduce((n,x)=>n+x.amount,0)) throw Error("Item já pago");
 
     const product = d.products.find(
       p => p.id === i.pid
@@ -299,7 +311,7 @@ export function applyRequest(d,r,w){
 
     // Verifica se falta pagamento
 
-    if(received < total){
+    if(received < total && a.defer !== true){
 
       throw Error(
         'Falta pagar R$ ' +
@@ -312,7 +324,7 @@ export function applyRequest(d,r,w){
 
     // Calcula o troco
 
-    const change = received - total;
+    const change = Math.max(0, received - total);
 
     // O troco não pode superar
     // o valor recebido em dinheiro
@@ -368,6 +380,15 @@ export function applyRequest(d,r,w){
       })).filter(p => p.amount > 0)
 
     ];
+
+    if(received < total){
+      o.deferred = true;
+      o.deferredAt ||= stamp;
+      o.deferredDate ||= date;
+      o.deferredSid ||= s.id;
+      o.deferredBy = actor;
+      return;
+    }
 
     // Finaliza a comanda
 
