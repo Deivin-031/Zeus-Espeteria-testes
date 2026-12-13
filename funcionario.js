@@ -592,6 +592,10 @@ async function send(op,args){
       }
     );
 
+    const response = await fetch('https://zeus-espeteria-testes.davy-dado.workers.dev/process', {
+      method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+await user.getIdToken()}, body:JSON.stringify({rid:r.id})
+    });
+    if(!response.ok) throw Error('Falha no servidor. Confira a comanda antes de repetir.');
     const off = onSnapshot(r,s => {
 
       const v = s.data();
@@ -900,7 +904,7 @@ onAuthStateChanged(auth,u => {
             products:[]
           };
 
-          if(seenSid && seenSid !== state.sid){
+          if(!state.sid || (seenSid && seenSid !== state.sid)){
 
             signOut(auth);
             return;

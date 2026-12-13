@@ -1,4 +1,4 @@
-import {projection,applyRequest} from './bridge.js?v=4';
+import {projection,applyRequest} from './bridge.js?v=6';
 import {firebaseConfig} from './config.js';
 const $=id=>document.getElementById(id), app=$('app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -70,7 +70,7 @@ async function init(){
  app.innerHTML='<p>Carregando dados da espeteria…</p>';
  const admin=await c.getDoc(c.doc(db,'admins',user.uid));if(!admin.exists()){location.replace('./funcionario.html');return;}
  ref=c.doc(db,'stores',user.uid);
- queueStop=c.onSnapshot(c.query(c.collection(db,'requests'),c.where('adminUid','==',user.uid),c.where('status','==','pending')),snap=>{for(const row of snap.docs){c.runTransaction(db,async t=>{const rq=await t.get(row.ref);if(rq.data()?.status!=='pending')return;const r=rq.data();const ws=await t.get(c.doc(db,'workers',r.uid));const st=await t.get(ref);const next=st.exists()?st.data().state:initial();try{applyRequest(next,r,ws.data()||{});t.set(ref,{state:next});t.set(c.doc(db,'publicState',user.uid),projection(next));t.update(row.ref,{status:'done'});}catch(e){t.update(row.ref,{status:'error',message:e.message});}}).catch(console.error);}}); unsubscribe=c.onSnapshot(ref,s=>{data=s.exists()?s.data().state:initial();ready=true;$('menu').hidden=false;render()},err=>{ready=false;app.textContent='Erro de acesso: '+err.message});
+ unsubscribe=c.onSnapshot(ref,s=>{data=s.exists()?s.data().state:initial();ready=true;$('menu').hidden=false;render()},err=>{ready=false;app.textContent='Erro de acesso: '+err.message});
  });
  }catch(e){app.textContent='Não foi possível iniciar o aplicativo: '+e.message;}
 }
