@@ -99,7 +99,7 @@ function render(){
       ? '<button id="out" class="secondary">Sair</button>'
 
       : busy
-      ? '<p>Aguardando confirmação do administrador...</p>'
+      ? '<p>Processando operação...</p>'
 
       : o
       ? `
@@ -239,6 +239,8 @@ function render(){
 
         ` : ''}
 
+        ${(o.sections||[]).map(x=>`<details class="card" open><summary>${esc(x.name)} · ${esc(x.date.split('-').reverse().join('/'))} · ${money(x.items.reduce((n,i)=>n+i.price*i.qty,0))}</summary>${x.items.map(i=>`<p>${esc(i.name)} × ${i.qty} — ${money(i.price*i.qty)}</p>`).join('')}</details>`).join('')}
+        ${o.canUnjoin?'<button id="unjoin" class="secondary">Desfazer junção</button>':''}
         <h3>${esc(o.name)}</h3>
 
         ${state.products.map(p => {
@@ -669,6 +671,7 @@ app.onclick = e => {
 
   if(b.id === 'tabOpen' || b.id === 'tabDeferred'){ deferredTab = b.id === 'tabDeferred'; render(); return; }
 
+  if(b.id==='unjoin'){if(confirm('Desfazer junção?'))send('unjoin',{id:selected});return;}
   if(b.id === 'back'){
 
     selected = null;

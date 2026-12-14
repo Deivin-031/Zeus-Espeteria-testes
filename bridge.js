@@ -29,6 +29,8 @@ export function projection(d){
         name:o.name,
         date:o.date,
         deferred:!!o.deferred,
+        sections:sections(o,d.orders).map(x=>({id:x.id,name:x.name,date:x.date,items:x.items.map(({pid,name,price,qty})=>({pid,name,price,qty}))})),
+        canUnjoin:!(o.payments||[]).length && d.orders.some(x=>x.mergedInto===o.id) && d.orders.filter(x=>x.mergedInto===o.id).every(x=>x.joinV7&&!d.orders.some(y=>y.mergedInto===x.id)),
 
         paidTotal:(o.payments || [])
           .reduce((n,p) => n + p.amount,0),
@@ -51,6 +53,7 @@ export function applyRequest(d,r,w){
 
   const s = d.sessions.find(s => !s.end);
   const a = r.args;
+  if(!a||typeof a!=="object"||Array.isArray(a))throw Error("Solicitação inválida");
   const stamp = new Date().toISOString();
   const date = s?.date;
 
@@ -131,54 +134,8 @@ export function applyRequest(d,r,w){
 
   // JUNTAR COMANDAS
 
-  if(r.op === 'join'){
-
-    const source = find(a.source);
-
-    if(
-      !source ||
-      source === o ||
-      source.parent ||
-      o.parent ||
-      d.orders.some(x =>
-        x.parent === source.id ||
-        x.parent === o.id
-      )
-    ){
-      throw Error('União indisponível');
-    }
-
-    for(const i of source.items){
-
-      o.items.push({
-
-        ...i,
-
-        originOrderId:
-          i.originOrderId || source.id,
-
-        originName:
-          i.originName || source.name
-
-      });
-
-    }
-
-    o.payments = [...(o.payments || []), ...(source.payments || [])];
-    source.payments = [];
-    source.items = [];
-    if(source.deferred && !o.deferred){
-      o.deferred = true;
-      o.deferredAt = source.deferredAt || stamp;
-      o.deferredDate = source.deferredDate || date;
-      o.deferredSid = source.deferredSid || s.id;
-    }
-    source.mergedInto = o.id;
-    source.mergedAt = stamp;
-
-    return;
-
-  }
+  if(r.op==='join'){joinOrders(d,o,find(a.source),stamp);return;}
+  if(r.op==='unjoin'){undoJoin(d,o);return;}
 
   // ADICIONAR PRODUTO
 
@@ -404,3 +361,26 @@ export function applyRequest(d,r,w){
   throw Error('Operação inválida');
 
 }
+
+
+function sections(o,orders=[]){
+ const rows=new Map();
+ for(const i of o.items){const oid=i.originOrderId||o.id, original=orders.find(x=>x.id===oid), date=i.date||original?.date||o.date, key=JSON.stringify([oid,date]);
+ if(!rows.has(key))rows.set(key,{id:oid,name:i.originName||original?.name||o.name,date,items:[]});
+ rows.get(key).items.push(i);}
+ return [...rows.values()].sort((a,b)=>a.date.localeCompare(b.date));
+}
+function joinOrders(d,o,source,stamp){
+ if(!source||source===o||source.parent||o.parent||d.orders.some(x=>x.parent===source.id||x.parent===o.id))throw Error('União indisponível');
+ for(const i of source.items)o.items.push({...i,date:i.date||source.date,originOrderId:i.originOrderId||source.id,originName:i.originName||source.name});
+ o.payments=[...(o.payments||[]).map(p=>({...p,originOrderId:p.originOrderId||o.id})),...(source.payments||[]).map(p=>({...p,originOrderId:p.originOrderId||source.id}))];
+ source.items=[];source.payments=[];source.mergedInto=o.id;source.mergedAt=stamp;source.joinV7=true;
+ if(source.deferred&&!o.deferred){o.deferred=true;o.deferredAt=source.deferredAt||stamp;o.deferredDate=source.deferredDate||source.date;o.deferredSid=source.deferredSid||source.sid;}
+}
+function undoJoin(d,o){
+ const children=d.orders.filter(x=>x.mergedInto===o.id);
+ if(!children.length||children.some(x=>!x.joinV7)|| (o.payments||[]).length || children.some(x=>d.orders.some(y=>y.mergedInto===x.id)))throw Error('Junção não pode ser desfeita com segurança');
+ for(const x of children){x.items=o.items.filter(i=>i.originOrderId===x.id);o.items=o.items.filter(i=>i.originOrderId!==x.id);delete x.mergedInto;delete x.mergedAt;delete x.joinV7;}
+}
+
+export {sections,joinOrders,undoJoin};
