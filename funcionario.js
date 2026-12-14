@@ -1,3 +1,5 @@
+function groupLabel(o){const rows=o.sections||[];const ids=new Set([o.id,...rows.map(x=>x.id)]);const names=[o.name,...rows.map(x=>x.name)];return {name:[...new Map(names.filter(Boolean).map(n=>[n.trim().toLowerCase(),n])).values()].join(' + '),count:ids.size,dates:[...new Set([o.date,...rows.map(x=>x.date)].filter(Boolean))].sort()};}
+function groupDate(o){return groupLabel(o).dates.map(d=>String(d).slice(0,10).split('-').reverse().join('/')).join(' e ');}
 
 import {firebaseConfig} from './config.js';
 
@@ -423,10 +425,11 @@ function render(){
 
             <div>
 
-              <b>${esc(o.name)}</b>
+              <b>${esc(groupLabel(o).name)}</b>
+              ${groupLabel(o).count>1?`<div style="color:#bbb">${groupLabel(o).count} comandas agrupadas</div>`:''}
 
               <div style="color:#bbb">
-                ${deferredTab ? "Venda original: " : ""}${esc(String(o.date).slice(0,10).split("-").reverse().join("/"))} · ${money(balance(o))}
+                ${deferredTab && groupLabel(o).count===1 ? "Venda original: " : ""}${esc(groupDate(o))} · ${money(balance(o))}
               </div>
 
             </div>
